@@ -566,7 +566,7 @@ def run_get_lr_cosine_schedule(
     return lr_cos_schedule.get_lr(it=it)
     # raise NotImplementedError
 
-
+from cs336_basics.training.checkpoint import save_checkpoint
 def run_save_checkpoint(
     model: torch.nn.Module,
     optimizer: torch.optim.Optimizer,
@@ -583,9 +583,10 @@ def run_save_checkpoint(
             we've completed.
         out (str | os.PathLike | BinaryIO | IO[bytes]): Path or file-like object to serialize the model, optimizer, and iteration to.
     """
-    raise NotImplementedError
+    save_checkpoint(model=model, optimizer=optimizer, iteration=iteration, out=out)
+    # raise NotImplementedError
 
-
+from cs336_basics.training.checkpoint import load_checkpoint
 def run_load_checkpoint(
     src: str | os.PathLike | BinaryIO | IO[bytes],
     model: torch.nn.Module,
@@ -604,7 +605,8 @@ def run_load_checkpoint(
     Returns:
         int: the previously-serialized number of iterations.
     """
-    raise NotImplementedError
+    return load_checkpoint(src=src, model=model,optimizer=optimizer)
+    # raise NotImplementedError
 
 from cs336_basics.tokenizer.bpe_tokenizer import BPETokenizer
 def get_tokenizer(
