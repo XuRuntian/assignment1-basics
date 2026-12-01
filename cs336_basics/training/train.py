@@ -53,4 +53,9 @@ def train_step(dataset, ):
 
     # 6. 更新参数
     opt.step()
+
     return loss
+
+def train_loop(steps):
+    for i in range(steps):
+        train_step(dataset=dataset)
