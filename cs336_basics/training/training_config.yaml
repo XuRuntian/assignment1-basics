@@ -1,0 +1,36 @@
+model:
+  - vocab_size:
+  - context_length:
+  - d_model:
+  - num_layers:
+  - num_heads:
+  - d_ff:
+  - rope_theta:
+
+training:
+  - batch_size:
+  - steps:
+  - device: 
+  - max_l2_norm:
+
+scheduler:
+  - max_learning_rate:
+  - min_learning_rate:
+  - warmup_iters:
+  - cosine_cycle_iters:
+
+optimizer:
+  - weight_decay:
+  - betas:
+  - eps:
+
+data:
+  - training_data_dir:
+  - validation_data_dir:
+
+logging:
+  - save_dir:
+
+checkpoint:
+  - save_dir:
+  - load_dir:
