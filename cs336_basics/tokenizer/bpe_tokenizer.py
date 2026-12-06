@@ -1,8 +1,8 @@
 from collections.abc import Iterable, Iterator
 # from cs336_basics.tokenizer.train import *
 import json
+import logging
 import regex as re
-# PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run pytest tests/test_tokenizer.py::test_encode_iterable_tinystories_sample_roundtrip -v没通过
 class BPETokenizer():
     def __init__(self, vocab: dict[int, bytes], merges: list[tuple[bytes, bytes]], special_token: list[str] | None =None):
         self.vocab = vocab
@@ -12,25 +12,31 @@ class BPETokenizer():
         self.PAT = r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
     @classmethod
     def from_files(cls, vocab_filepath: str, merges_filepath: str, special_tokens: list[str] | None =None):
-        # 存在问题还需修改
-        vocab = {}
-        merges = []
-        with open(vocab_filepath,'rb') as f:
+        with open(vocab_filepath, encoding="utf-8") as f:
             content = json.load(f)
-
-            if special_tokens is not None:
-                for token in special_tokens:
-                    if token not in content:
-                        content[token] = len(content)
-            
-            for k, v in content.items():
-                k = k.encode('utf-8')
-                vocab[v] = k
-            
-        with open(merges_filepath, 'rb') as f:
-            for line in f:
-                token = line.split()
-                merges.append((token[0], token[1]))
+        with open(merges_filepath, encoding="utf-8") as f:
+            lines = f.readlines()
+        hex_format = bool(lines and lines[0].strip() == "# cs336-bpe-hex-v1")
+        if hex_format:
+            vocab = {token_id: bytes.fromhex(token) for token, token_id in content.items()}
+        else:
+            vocab = {token_id: token.encode("utf-8") for token, token_id in content.items()}
+        for token in special_tokens or []:
+            encoded = token.encode("utf-8")
+            if encoded not in vocab.values():
+                vocab[max(vocab, default=-1) + 1] = encoded
+        merges = []
+        for line in lines:
+            line = line.strip()
+            if not line or (hex_format and line == "# cs336-bpe-hex-v1"):
+                continue
+            tokens = line.split()
+            if len(tokens) != 2:
+                raise ValueError(f"Invalid BPE merge line: {line!r}")
+            if hex_format:
+                merges.append((bytes.fromhex(tokens[0]), bytes.fromhex(tokens[1])))
+            else:
+                merges.append((tokens[0].encode("utf-8"), tokens[1].encode("utf-8")))
 
         return cls(vocab, merges, special_tokens)
             
@@ -82,7 +88,7 @@ class BPETokenizer():
             if vocabulary in self.vocab_trun:
                 ids.append(self.vocab_trun[vocabulary])
             else:
-                print(f"遇到不存在的id对应")
+                logging.getLogger(__name__).warning("Token missing from vocabulary: %r", vocabulary)
 
         return ids
 

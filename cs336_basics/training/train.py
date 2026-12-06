@@ -8,7 +8,10 @@ from .checkpoint import load_checkpoint, save_checkpoint
 import numpy as np
 import torch
 import yaml
+import logging
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 class Training():
     def __init__(self, config_path):
@@ -103,7 +106,7 @@ class Training():
             loss = self.train_step()
             if step > 0:
                 if step % 10 == 0:
-                    print(loss, lr)
+                    logger.info("step=%d train_loss=%.6f learning_rate=%.8g", step + 1, loss.item(), lr)
                 
                 if step % 100 == 0:
                     self.model.eval()        # 评估模式：不再随机丢弃
@@ -117,10 +120,11 @@ class Training():
 
                         # 3. loss
                         loss_validation = self.cross_entropyloss(out, targets)
-                        print(loss_validation)
+                        logger.info("step=%d validation_loss=%.6f", step + 1, loss_validation.item())
                 # 保存checkpoint
                 if step % 1000 == 0:
                     save_checkpoint(model=self.model, optimizer=self.opt, iteration=step+1, out=self.dir_save_checkpoint)
+                    logger.info("step=%d checkpoint=%s", step + 1, self.dir_save_checkpoint)
                 
 
         
