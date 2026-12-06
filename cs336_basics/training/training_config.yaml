@@ -1,36 +1,35 @@
 model:
-  - vocab_size:
-  - context_length:
-  - d_model:
-  - num_layers:
-  - num_heads:
-  - d_ff:
-  - rope_theta:
+  vocab_size: 10000  # 必须与 tokenizer 词表及数据中的 token ID 一致
+  context_length: 128
+  d_model: 64
+  num_layers: 2
+  num_heads: 4
+  d_ff: 192
+  rope_theta: 10000.0
 
 training:
-  - batch_size:
-  - steps:
-  - device: 
-  - max_l2_norm:
+  batch_size: 4
+  steps: 1000
+  max_l2_norm: 1.0
 
 scheduler:
-  - max_learning_rate:
-  - min_learning_rate:
-  - warmup_iters:
-  - cosine_cycle_iters:
+  max_learning_rate: 0.0003
+  min_learning_rate: 0.00003
+  warmup_iters: 100
+  cosine_cycle_iters: 1000
 
 optimizer:
-  - weight_decay:
-  - betas:
-  - eps:
+  weight_decay: 0.01
+  betas: [0.9, 0.999]
+  eps: 0.00000001
 
 data:
-  - training_data_dir:
-  - validation_data_dir:
+  training_data_dir: null  # 填写训练 token 的 .npy 文件路径
+  validation_data_dir: null  # 填写验证 token 的 .npy 文件路径
 
 logging:
-  - save_dir:
+  save_dir: null  # 当前训练代码尚未使用
 
 checkpoint:
-  - save_dir:
-  - load_dir:
+  save_dir: checkpoint.pt  # 当前代码将此值作为文件路径
+  load_dir: null  # 当前训练代码尚未接入恢复

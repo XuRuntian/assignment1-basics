@@ -8,55 +8,36 @@ from .checkpoint import load_checkpoint, save_checkpoint
 import numpy as np
 import torch
 import yaml
+from pathlib import Path
 
 class Training():
-    def __init__(self,
-                 device, 
-                 batch_size,
-                 context_length,
-                 vocab_size,
-                 d_model,
-                 num_layers,
-                 d_ff,
-                 rope_theta,
-                 max_learning_rate,
-                 min_learning_rate,
-                 warmup_iters,
-                 cosine_cycle_iters,
-                 weight_decay,
-                 betas,
-                 eps,
-                 dir_save_checkpoint,
-                 training_data_dir,
-                 validation_data_dir
-                 ):
-        with open("training_config.yaml", "r", encoding="utf-8") as f:
+    def __init__(self, config_path):
+        with open(config_path, "r", encoding="utf-8") as f:
             config = yaml.safe_load(f)
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
-        self.batch_size = 1
-        self.context_length = 1
-        self.vocab_size = 1
-        self.d_model = 1
-        self.num_layers = 1
-        self.num_heads = 1 
-        self.d_ff = 1 
-        self.rope_theta = 1
-
-        self.max_learning_rate = 0.01
-        self.min_learning_rate = 0.001
-        self.warmup_iters = 100
-        self.cosine_cycle_iters = 1000
-
+        self.batch_size = config["training"]["batch_size"]
+        self.context_length = config["model"]["context_length"]
+        self.vocab_size = config["model"]["vocab_size"]
+        self.d_model = config["model"]["d_model"]
+        self.num_layers = config["model"]["num_layers"]
+        self.num_heads = config["model"]["num_heads"]
+        self.d_ff = config["model"]["d_ff"]
+        self.rope_theta = config["model"]["rope_theta"]
+        self.steps = config["training"]["steps"]
+        self.max_learning_rate = config["scheduler"]["max_learning_rate"]
+        self.min_learning_rate = config["scheduler"]["min_learning_rate"]
+        self.warmup_iters = config["scheduler"]["warmup_iters"]
+        self.cosine_cycle_iters = config["scheduler"]["cosine_cycle_iters"]
         self.lr_schedule = LrCosSchedule(max_learning_rate=self.max_learning_rate,
                    min_learning_rate=self.min_learning_rate,
                    warmup_iters=self.warmup_iters,
                    cosine_cycle_iters=self.cosine_cycle_iters)
 
-        self.weight_decay = 0.01
-        self.betas = (0.1, 0.1)
-        self.eps = 1e-8
-        self.max_l2_norm = 100
-        self.dir_save_checkpoint = ""
+        self.weight_decay = config["optimizer"]["weight_decay"]
+        self.betas = config["optimizer"]["betas"]
+        self.eps = config["optimizer"]["eps"]
+        self.max_l2_norm = config["training"]["max_l2_norm"]
+        self.dir_save_checkpoint = config["checkpoint"]["save_dir"]
         self.data_loader = TokenBatchSampler(batch_size=self.batch_size, 
                                              context_length=self.context_length, 
                                              device=self.device
@@ -85,8 +66,8 @@ class Training():
         self.cross_entropyloss = CrossEntropyLoss()
         
 
-        self.dataset = np.load("xxxx", mmap_mode="r")
-        self.validation_data = np.load("xxxx", mmap_mode="r")
+        self.dataset = np.load(config["data"]["training_data_dir"], mmap_mode="r")
+        self.validation_data = np.load(config["data"]["validation_data_dir"], mmap_mode="r")
     def train_step(self,):
         self.opt.zero_grad()
         # 1. 准备数据
@@ -111,9 +92,9 @@ class Training():
 
         return loss
 
-    def train_loop(self, steps):
+    def train_loop(self,):
         # 训练循环
-        for step in range(steps):
+        for step in range(self.steps):
             
             lr = self.lr_schedule.get_lr(step)
             for group in self.opt.param_groups:
