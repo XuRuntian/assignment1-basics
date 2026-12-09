@@ -33,3 +33,4 @@ logging:
 checkpoint:
   save_dir: checkpoint.pt  # 当前代码将此值作为文件路径
   load_dir: null  # 当前训练代码尚未接入恢复
+  checkpoint_interval: 1000
