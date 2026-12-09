@@ -41,6 +41,7 @@ class Training():
         self.eps = config["optimizer"]["eps"]
         self.max_l2_norm = config["training"]["max_l2_norm"]
         self.dir_save_checkpoint = config["checkpoint"]["save_dir"]
+        self.checkpoint_interval = config["checkpoint"]["checkpoint_interval"]
         self.data_loader = TokenBatchSampler(batch_size=self.batch_size, 
                                              context_length=self.context_length, 
                                              device=self.device
@@ -104,27 +105,27 @@ class Training():
                 group["lr"] = lr
             self.model.train()
             loss = self.train_step()
-            if step > 0:
-                if step % 10 == 0:
-                    logger.info("step=%d train_loss=%.6f learning_rate=%.8g", step + 1, loss.item(), lr)
-                
-                if step % 100 == 0:
-                    self.model.eval()        # 评估模式：不再随机丢弃
+            if (step + 1) % 10 == 0:
+                logger.info("step=%d train_loss=%.6f learning_rate=%.8g", step + 1, loss.item(), lr)
+            
+            if (step + 1) % 100 == 0:
+                self.model.eval()        # 评估模式：不再随机丢弃
 
-                    batch = self.data_loader.get_batch(self.validation_data)
-                    inputs = batch[0]
-                    targets = batch[1]
-                    # 2. 前向传播
-                    with torch.no_grad():
-                        out = self.model(inputs)
+                batch = self.data_loader.get_batch(self.validation_data)
+                inputs = batch[0]
+                targets = batch[1]
+                # 2. 前向传播
+                with torch.no_grad():
+                    out = self.model(inputs)
 
-                        # 3. loss
-                        loss_validation = self.cross_entropyloss(out, targets)
-                        logger.info("step=%d validation_loss=%.6f", step + 1, loss_validation.item())
-                # 保存checkpoint
-                if step % 1000 == 0:
-                    save_checkpoint(model=self.model, optimizer=self.opt, iteration=step+1, out=self.dir_save_checkpoint)
-                    logger.info("step=%d checkpoint=%s", step + 1, self.dir_save_checkpoint)
-                
-
-        
+                    # 3. loss
+                    loss_validation = self.cross_entropyloss(out, targets)
+                    logger.info("step=%d validation_loss=%.6f", step + 1, loss_validation.item())
+            # 保存checkpoint
+            if (step + 1) % self.checkpoint_interval == 0:
+                save_checkpoint(model=self.model, optimizer=self.opt, iteration=step + 1, out=self.dir_save_checkpoint)
+                logger.info("step=%d checkpoint=%s", step + 1, self.dir_save_checkpoint)
+        if self.steps > 0  and self.steps % self.checkpoint_interval != 0:        
+            save_checkpoint(model=self.model, optimizer=self.opt, iteration=self.steps, out=self.dir_save_checkpoint)
+            logger.info("step=%d checkpoint=%s", self.steps, self.dir_save_checkpoint)
+    
