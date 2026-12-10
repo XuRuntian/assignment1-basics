@@ -25,7 +25,7 @@ def load_checkpoint(src: str | os.PathLike | typing.BinaryIO | typing.IO[bytes],
                     optimizer: torch.optim.Optimizer,
                     sampler=None
                     ):
-    checkpoint = torch.load(f=src, map_location="cpu")
+    checkpoint = torch.load(f=src, map_location="gpu")
     model.load_state_dict(checkpoint["model"])
     optimizer.load_state_dict(checkpoint["optimizer"])
     if sampler is not None and "sampler_rng_state" in checkpoint:
