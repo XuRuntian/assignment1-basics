@@ -9,7 +9,7 @@ model:
 
 training:
   batch_size: 4
-  steps: 1000
+  steps: 100
   max_l2_norm: 1.0
 
 scheduler:
@@ -24,13 +24,13 @@ optimizer:
   eps: 0.00000001
 
 data:
-  training_data_dir: null  # 填写训练 token 的 .npy 文件路径
-  validation_data_dir: null  # 填写验证 token 的 .npy 文件路径
+  training_data_dir: output/bpe/tiny_story/train_tokens.npy  # 填写训练 token 的 .npy 文件路径
+  validation_data_dir: output/bpe/tiny_story/valid_tokens.npy  # 填写验证 token 的 .npy 文件路径
 
 logging:
-  save_dir: null  # 当前训练代码尚未使用
+  save_dir: output/train/tiny_story/log  
 
 checkpoint:
-  save_dir: checkpoint.pt  # 当前代码将此值作为文件路径
+  save_dir: output/train/tiny_story/checkpoint   # 当前代码将此值作为文件路径
   load_dir: null  # 当前训练代码尚未接入恢复
-  checkpoint_interval: 1000
+  checkpoint_interval: 20
