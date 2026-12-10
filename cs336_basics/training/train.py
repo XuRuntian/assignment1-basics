@@ -7,6 +7,7 @@ from .learning_rate_schedule import LrCosSchedule
 from .checkpoint import load_checkpoint, save_checkpoint
 import numpy as np
 import torch
+import os
 import yaml
 import logging
 from pathlib import Path
@@ -27,6 +28,14 @@ class Training():
         self.d_ff = config["model"]["d_ff"]
         self.rope_theta = config["model"]["rope_theta"]
         self.steps = config["training"]["steps"]
+        self.log_interval = config["training"].get("log_interval", 10)
+        self.validation_interval = config["training"].get("validation_interval", 100)
+        if self.log_interval < 1 or self.validation_interval < 1:
+            raise ValueError("log_interval and validation_interval must be positive")
+        self.validation_batches = config["training"].get("validation_batches", 10)
+        self.validation_seed = config["training"].get("validation_seed", 42)
+        if self.validation_batches < 1:
+            raise ValueError("validation_batches must be positive")
         self.max_learning_rate = config["scheduler"]["max_learning_rate"]
         self.min_learning_rate = config["scheduler"]["min_learning_rate"]
         self.warmup_iters = config["scheduler"]["warmup_iters"]
@@ -38,10 +47,15 @@ class Training():
 
         self.weight_decay = config["optimizer"]["weight_decay"]
         self.betas = config["optimizer"]["betas"]
-        self.eps = config["optimizer"]["eps"]
+        self.optimizer_eps = config["optimizer"]["optimizer_eps"]
+        self.grad_clip_eps = config["optimizer"]["grad_clip_eps"]
+
         self.max_l2_norm = config["training"]["max_l2_norm"]
         self.dir_save_checkpoint = config["checkpoint"]["save_dir"]
         self.checkpoint_interval = config["checkpoint"]["checkpoint_interval"]
+        self.load_dir = config["checkpoint"]["load_dir"]
+        self.resume = False
+        self.resume_step = 0
         self.data_loader = TokenBatchSampler(batch_size=self.batch_size, 
                                              context_length=self.context_length, 
                                              device=self.device
@@ -58,18 +72,21 @@ class Training():
                             rope_theta=self.rope_theta,
                             device=self.device
                             )
+
         self.opt = AdamW(params=self.model.parameters(), 
-                         lr=self.lr_schedule.get_lr(0), 
-                         weight_decay=self.weight_decay, 
-                         betas=self.betas, 
-                         eps=self.eps,
-                         )
+                                lr=self.lr_schedule.get_lr(0), 
+                                weight_decay=self.weight_decay, 
+                                betas=self.betas, 
+                                eps=self.optimizer_eps,
+                                )
 
         
-        self.clip = GradClip(max_l2_norm=self.max_l2_norm, eps=self.eps)
+        self.clip = GradClip(max_l2_norm=self.max_l2_norm, eps=self.grad_clip_eps)
         self.cross_entropyloss = CrossEntropyLoss()
         
-
+        if self.load_dir is not None:
+            self.resume_step = load_checkpoint(src=self.load_dir, model=self.model, optimizer=self.opt, sampler=self.data_loader)
+            self.resume = True
         self.dataset = np.load(config["data"]["training_data_dir"], mmap_mode="r")
         self.validation_data = np.load(config["data"]["validation_data_dir"], mmap_mode="r")
     def train_step(self,):
@@ -89,43 +106,63 @@ class Training():
         loss.backward()
         
         #5. 梯度裁剪
-        self.clip.gradient_clipping(self.model.parameters())
+        l2_norm = self.clip.gradient_clipping(self.model.parameters())
 
         # 6. 更新参数
         self.opt.step()
 
-        return loss
+        return loss, l2_norm
 
     def train_loop(self,):
         # 训练循环
-        for step in range(self.steps):
-            
-            lr = self.lr_schedule.get_lr(step)
-            for group in self.opt.param_groups:
-                group["lr"] = lr
-            self.model.train()
-            loss = self.train_step()
-            if (step + 1) % 10 == 0:
-                logger.info("step=%d train_loss=%.6f learning_rate=%.8g", step + 1, loss.item(), lr)
-            
-            if (step + 1) % 100 == 0:
-                self.model.eval()        # 评估模式：不再随机丢弃
+        if self.resume_step < self.steps:
+            for step in range(self.resume_step, self.steps):
+                
+                lr = self.lr_schedule.get_lr(step)
+                for group in self.opt.param_groups:
+                    group["lr"] = lr
+                self.model.train()
+                loss, l2_norm = self.train_step()
+                if (step + 1) % self.log_interval == 0:
+                    logger.info("step=%d train_loss=%.6f learning_rate=%.8g l2_norm=%.8g", step + 1, loss.item(), lr, l2_norm)
+                
+                if (step + 1) % self.validation_interval == 0:
+                    self.model.eval()        # 评估模式：不再随机丢弃
 
-                batch = self.data_loader.get_batch(self.validation_data)
-                inputs = batch[0]
-                targets = batch[1]
-                # 2. 前向传播
-                with torch.no_grad():
-                    out = self.model(inputs)
+                    validation_sampler = TokenBatchSampler(
+                        batch_size=self.batch_size, context_length=self.context_length,
+                        device=self.device, seed=self.validation_seed,
+                    )
+                    validation_total = 0.0
+                    with torch.no_grad():
+                        for _ in range(self.validation_batches):
+                            inputs, targets = validation_sampler.get_batch(self.validation_data)
+                            out = self.model(inputs)
+                            validation_total += self.cross_entropyloss(out, targets).item()
+                    loss_validation = validation_total / self.validation_batches
+                    logger.info("step=%d validation_loss=%.6f", step + 1, loss_validation)
+                # 保存checkpoint
+                if (step + 1) % self.checkpoint_interval == 0:
+                    save_dir = Path(self.dir_save_checkpoint) / str(step + 1) / "checkpoint.pt"
+                    tmp_dir = Path(self.dir_save_checkpoint) / str(step + 1) / "checkpoint.tmp"
+                    save_dir.parent.mkdir(parents=True, exist_ok=True)
+                    save_checkpoint(model=self.model, optimizer=self.opt, iteration=step + 1, out=tmp_dir, sampler=self.data_loader)
+                    os.replace(tmp_dir, save_dir)
+                    logger.info("step=%d checkpoint=%s", step + 1, save_dir)
 
-                    # 3. loss
-                    loss_validation = self.cross_entropyloss(out, targets)
-                    logger.info("step=%d validation_loss=%.6f", step + 1, loss_validation.item())
-            # 保存checkpoint
-            if (step + 1) % self.checkpoint_interval == 0:
-                save_checkpoint(model=self.model, optimizer=self.opt, iteration=step + 1, out=self.dir_save_checkpoint)
-                logger.info("step=%d checkpoint=%s", step + 1, self.dir_save_checkpoint)
-        if self.steps > 0  and self.steps % self.checkpoint_interval != 0:        
-            save_checkpoint(model=self.model, optimizer=self.opt, iteration=self.steps, out=self.dir_save_checkpoint)
-            logger.info("step=%d checkpoint=%s", self.steps, self.dir_save_checkpoint)
-    
+            if self.steps > 0  and self.steps % self.checkpoint_interval != 0:
+                save_dir = Path(self.dir_save_checkpoint) / str(self.steps) / "checkpoint.pt"
+                tmp_dir = Path(self.dir_save_checkpoint) / str(self.steps) / "checkpoint.tmp"
+                save_dir.parent.mkdir(parents=True, exist_ok=True)
+                save_checkpoint(model=self.model, optimizer=self.opt, iteration=self.steps, out=tmp_dir, sampler=self.data_loader)
+                os.replace(tmp_dir, save_dir)
+
+                logger.info("step=%d checkpoint=%s", self.steps, save_dir)
+        
+        elif  self.resume_step == self.steps:
+            logger.info("训练已完成：checkpoint 步数=%d，目标总步数=%d，无需继续训练", self.resume_step, self.steps)
+            return 
+        elif self.resume_step > self.steps:
+            raise ValueError(
+                f"checkpoint 步数={self.resume_step} 超过目标总步数={self.steps}，请检查训练配置"
+            )

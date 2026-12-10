@@ -20,4 +20,4 @@ class GradClip():
             for p in paraments_list:
                 if p.grad is not None:
                     p.grad.mul_(self.max_l2_norm / (l2_norm + self.eps))
- 
+        return l2_norm
