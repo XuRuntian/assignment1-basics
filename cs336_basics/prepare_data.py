@@ -1,6 +1,7 @@
 import argparse
 import json
 import logging
+import time
 from pathlib import Path
 import numpy as np
 
@@ -24,14 +25,22 @@ def main():
 
     tokenizer = BPETokenizer.from_files(vocab_filepath=args.vocab_path,merges_filepath=args.merges_path,special_tokens=special_tokens,)
 
+    start = time.monotonic()
+    log.info("Encoding input: %s", args.input_path)
+    token_ids = []
     with open(args.input_path, encoding='utf-8') as f:
-        token_ids = list(tokenizer.encode_iterable(f))
+        for token_id in tokenizer.encode_iterable(f):
+            token_ids.append(token_id)
+            if len(token_ids) % 100_000 == 0:
+                log.info("Encoded %d tokens in %.1f seconds", len(token_ids), time.monotonic() - start)
     
     tokens = np.asanyarray(token_ids, dtype=np.int64)
     if tokens.size and (tokens.min() < 0 or tokens.max() > np.iinfo(np.uint16).max):
         raise ValueError("token ID 超出 uint16 范围")
     
+    log.info("Saving %d tokens to %s", tokens.size, args.output_path)
     np.save(args.output_path, tokens.astype(np.uint16))
+    log.info("Finished in %.1f seconds", time.monotonic() - start)
 
 if __name__ == "__main__":
     main()
