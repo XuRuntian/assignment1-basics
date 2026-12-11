@@ -53,6 +53,9 @@ class Training():
         self.max_l2_norm = config["training"]["max_l2_norm"]
         self.dir_save_checkpoint = config["checkpoint"]["save_dir"]
         self.checkpoint_interval = config["checkpoint"]["checkpoint_interval"]
+        self.keep_last = config["checkpoint"].get("keep_last", 3)
+        if type(self.keep_last) is not int or self.keep_last < 1:
+            raise ValueError("checkpoint.keep_last must be a positive integer")
         self.load_dir = config["checkpoint"]["load_dir"]
         self.resume = False
         self.resume_step = 0
@@ -89,6 +92,29 @@ class Training():
             self.resume = True
         self.dataset = np.load(config["data"]["training_data_dir"], mmap_mode="r")
         self.validation_data = np.load(config["data"]["validation_data_dir"], mmap_mode="r")
+
+    def save_training_checkpoint(self, step):
+        root = Path(self.dir_save_checkpoint)
+        checkpoint = root / str(step) / "checkpoint.pt"
+        temporary = checkpoint.with_name("checkpoint.tmp")
+        checkpoint.parent.mkdir(parents=True, exist_ok=True)
+        save_checkpoint(model=self.model, optimizer=self.opt, iteration=step, out=temporary, sampler=self.data_loader)
+        os.replace(temporary, checkpoint)
+        logger.info("step=%d checkpoint=%s", step, checkpoint)
+
+        candidates = [p for p in root.iterdir() if p.is_dir() and not p.is_symlink()
+                      and p.name.isascii() and p.name.isdecimal()
+                      and (p / "checkpoint.pt").is_file() and not (p / "checkpoint.pt").is_symlink()]
+        candidates.sort(key=lambda p: int(p.name), reverse=True)
+        retained = {checkpoint.parent, *[p for p in candidates if p != checkpoint.parent][:self.keep_last - 1]}
+        for directory in candidates:
+            if directory not in retained:
+                (directory / "checkpoint.pt").unlink()
+                try:
+                    directory.rmdir()
+                except OSError:
+                    pass
+                logger.info("Removed old checkpoint: %s", directory / "checkpoint.pt")
     def train_step(self,):
         self.opt.zero_grad()
         # 1. 准备数据
@@ -143,21 +169,10 @@ class Training():
                     logger.info("step=%d validation_loss=%.6f", step + 1, loss_validation)
                 # 保存checkpoint
                 if (step + 1) % self.checkpoint_interval == 0:
-                    save_dir = Path(self.dir_save_checkpoint) / str(step + 1) / "checkpoint.pt"
-                    tmp_dir = Path(self.dir_save_checkpoint) / str(step + 1) / "checkpoint.tmp"
-                    save_dir.parent.mkdir(parents=True, exist_ok=True)
-                    save_checkpoint(model=self.model, optimizer=self.opt, iteration=step + 1, out=tmp_dir, sampler=self.data_loader)
-                    os.replace(tmp_dir, save_dir)
-                    logger.info("step=%d checkpoint=%s", step + 1, save_dir)
+                    self.save_training_checkpoint(step + 1)
 
             if self.steps > 0  and self.steps % self.checkpoint_interval != 0:
-                save_dir = Path(self.dir_save_checkpoint) / str(self.steps) / "checkpoint.pt"
-                tmp_dir = Path(self.dir_save_checkpoint) / str(self.steps) / "checkpoint.tmp"
-                save_dir.parent.mkdir(parents=True, exist_ok=True)
-                save_checkpoint(model=self.model, optimizer=self.opt, iteration=self.steps, out=tmp_dir, sampler=self.data_loader)
-                os.replace(tmp_dir, save_dir)
-
-                logger.info("step=%d checkpoint=%s", self.steps, save_dir)
+                self.save_training_checkpoint(self.steps)
         
         elif  self.resume_step == self.steps:
             logger.info("训练已完成：checkpoint 步数=%d，目标总步数=%d，无需继续训练", self.resume_step, self.steps)

@@ -37,3 +37,4 @@ checkpoint:
   save_dir: output/train/tiny_story/full/checkpoints
   load_dir: null
   checkpoint_interval: 1000
+  keep_last: 3  # 保留最近几个 checkpoint
